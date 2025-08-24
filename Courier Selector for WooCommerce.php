@@ -3,7 +3,7 @@
  * Plugin Name: RB Courier Selector for WooCommerce
  * Description: Adds a courier selector after payment methods on checkout. Admin can manage courier list and optional courier fee. Hides the selector for Cash on Delivery (or any gateways you choose).
  * Version: 1.0.0
- * Author: Rahim Badsa + ChatGPT
+ * Author: Rahim Badsa
  * License: GPLv2 or later
  * Requires Plugins: woocommerce
  */
