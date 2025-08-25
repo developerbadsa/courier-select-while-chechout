@@ -216,69 +216,130 @@ class RB_Courier_Selector {
     }
 
     /** Output the checkout box (HTML only; visibility via JS) */
-    public function render_courier_box() {
-        $s = self::get_settings();
+public function render_courier_box() {
+    $s = self::get_settings();
+    static $printed_css = false;
+    if ( ! $printed_css ) {
+        $printed_css = true;
         ?>
-        <div id="rb_courier_box" style="display:none;margin-top:18px">
-            <h3 style="margin-bottom:8px"><?php echo esc_html__('Select Courier Service','rbcs'); ?></h3>
-            <p class="form-row form-row-wide">
-                <select name="rb_courier" id="rb_courier" class="wc-enhanced-select" disabled <?php echo $s['required'] ? 'required' : ''; ?>>
-                    <option value=""><?php esc_html_e('Select Courier','rbcs'); ?></option>
-                    <?php foreach ($s['couriers'] as $row): ?>
-                        <option value="<?php echo esc_attr($row['name']); ?>">
-                            <?php echo esc_html($row['name']); ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </p>
-        </div>
+        <style>
+        .rbcs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-top:8px}
+        .rbcs-card{display:flex;align-items:center;gap:10px;border:1px solid #dcdcdc;border-radius:8px;padding:10px;cursor:pointer;background:#fff;transition:all .15s ease}
+        .rbcs-card:hover{box-shadow:0 1px 6px rgba(0,0,0,.08)}
+        .rbcs-card input[type=radio]{margin:0}
+        .rbcs-title{font-weight:600}
+        .rbcs-fee{margin-left:auto;opacity:.8;font-size:.9em}
+        .rbcs-card.selected{border-color:#4f46e5;box-shadow:0 0 0 2px rgba(79,70,229,.15)}
+        </style>
         <?php
     }
+    $posted = isset($_POST['rb_courier']) ? wc_clean(wp_unslash($_POST['rb_courier'])) : '';
+    ?>
+    <div id="rb_courier_box" style="display:none;margin-top:18px">
+        <h3 style="margin-bottom:8px"><?php echo esc_html__('Select Courier Service','rbcs'); ?></h3>
+        <div class="rbcs-grid">
+            <?php foreach ( (array) $s['couriers'] as $i => $row ):
+                $name = isset($row['name']) ? $row['name'] : '';
+                if ($name==='') continue;
+                $fee  = isset($row['fee']) ? floatval($row['fee']) : 0;
+                $id   = 'rbcs_courier_' . intval($i);
+                $checked = ($posted !== '' && $posted === $name) ? 'checked' : '';
+            ?>
+            <label class="rbcs-card<?php echo $checked ? ' selected' : ''; ?>" for="<?php echo esc_attr($id); ?>">
+                <input type="radio" name="rb_courier" id="<?php echo esc_attr($id); ?>" value="<?php echo esc_attr($name); ?>" disabled <?php echo $checked; ?> />
+                <span class="rbcs-title"><?php echo esc_html($name); ?></span>
+                <?php if ($fee > 0): ?>
+                    <span class="rbcs-fee">+ <?php echo wc_price($fee); ?></span>
+                <?php endif; ?>
+            </label>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <?php
+}
+
 
     /** Inject JS in footer to toggle visibility by payment method and handle WC refreshes */
-    public function footer_script() {
-        if ( ! (is_checkout() && ! is_order_received_page()) ) return;
-        $s = self::get_settings();
-        // pass settings to JS
-        $mode = esc_js($s['gateways_mode']);
-        $list = array_map('esc_js', (array)$s['gateways_list']);
-        ?>
-        <script>
-        (function($){
-            var rbcs = {
-                mode: "<?php echo $mode; ?>",
-                list: <?php echo wp_json_encode(array_values($list)); ?>,
-                required: <?php echo $s['required'] ? 'true':'false'; ?>
-            };
-            function shouldShowFor(pm){
-                if(!pm) return false;
-                if(rbcs.mode === 'show_for'){
-                    return rbcs.list.indexOf(pm) !== -1;
-                } else { // hide_for
-                    return rbcs.list.indexOf(pm) === -1;
-                }
+public function footer_script() {
+    if ( ! (is_checkout() && ! is_order_received_page()) ) return;
+    $s = self::get_settings();
+    $mode = esc_js($s['gateways_mode']);
+    $list = array_map('esc_js', (array)$s['gateways_list']);
+    $required = $s['required'] ? 'true' : 'false';
+    ?>
+    <script>
+    (function($){
+        var rbcs = {
+            mode: "<?php echo $mode; ?>",
+            list: <?php echo wp_json_encode(array_values($list)); ?>,
+            required: <?php echo $required; ?>
+        };
+        function shouldShowFor(pm){
+            if(!pm) return false;
+            if(rbcs.mode === 'show_for'){
+                return rbcs.list.indexOf(pm) !== -1;
+            } else {
+                return rbcs.list.indexOf(pm) === -1;
             }
-            function toggleCourierBox(){
-                var pm = $('input[name=payment_method]:checked').val() || '';
-                if ( shouldShowFor(pm) ) {
-                    $('#rb_courier_box').slideDown(150)
-                        .find('select').prop('disabled', false);
-                    if (rbcs.required) $('#rb_courier_box select').attr('required', true);
-                } else {
-                    $('#rb_courier_box').slideUp(150)
-                        .find('select').prop('disabled', true).removeAttr('required').val('');
-                }
-            }
-            $(document).ready(function(){
-                $(document.body).on('payment_method_selected updated_checkout', toggleCourierBox);
-                $(document).on('change','input[name=payment_method]', toggleCourierBox);
-                toggleCourierBox();
-            });
-        })(jQuery);
-        </script>
-        <?php
-    }
+        }
 
+        var lastVisible = null;
+
+        function toggleCourierBox(){
+            var pm = $('input[name=payment_method]:checked').val() || '';
+            var $box = $('#rb_courier_box');
+            var $radios = $box.find('input[name=rb_courier]');
+            var show = shouldShowFor(pm);
+            var wasVisible = lastVisible;
+            lastVisible = show;
+
+            if ( show ) {
+                $box.stop(true,true).slideDown(150);
+                $radios.prop('disabled', false);
+                if (rbcs.required) $radios.prop('required', true);
+            } else {
+                // If user had selected a courier, clear it and trigger ONE recalculation
+                var hadSelection = $radios.filter(':checked').length > 0;
+                $box.stop(true,true).slideUp(150);
+                $radios.prop('disabled', true).prop('required', false).prop('checked', false);
+                $('.rbcs-card').removeClass('selected');
+                if (hadSelection) {
+                    // Trigger a SINGLE update only when we clear a previous selection
+                    $(document.body).trigger('update_checkout');
+                }
+            }
+        }
+
+        function syncSelectedClass(){
+            $('.rbcs-card').removeClass('selected');
+            var $c = $('input[name=rb_courier]:checked');
+            if ($c.length) $c.closest('.rbcs-card').addClass('selected');
+        }
+
+        $(function(){
+            // WooCommerce already triggers update_checkout on payment method change,
+            // so we DO NOT trigger update here to avoid loops.
+            $(document.body).on('payment_method_selected updated_checkout', function(){
+                toggleCourierBox();
+                syncSelectedClass();
+            });
+            $(document).on('change','input[name=payment_method]', function(){
+                toggleCourierBox();
+                syncSelectedClass();
+            });
+            // Recalculate totals ONLY when the user changes courier
+            $(document).on('change','input[name=rb_courier]', function(){
+                syncSelectedClass();
+                $(document.body).trigger('update_checkout');
+            });
+
+            toggleCourierBox();
+            syncSelectedClass();
+        });
+    })(jQuery);
+    </script>
+    <?php
+}
     /** Validate selection if required and shown */
     public function validate_field() {
         $s = self::get_settings();
